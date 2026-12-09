@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Application Remplacement</title>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.90.1/dist/umd/supabase.js"></script>
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#0b3a70">
 
@@ -411,18 +411,17 @@
     <hr style="margin:22px 0;">
 
     <div id="inscriptionBox">
-      <h2>Inscription agent</h2>
-
-      <p class="notice">
-        Après création du compte, vous pourrez vous connecter immédiatement.
-      </p>
-
-      <input id="prenom" placeholder="Prénom">
-      <input id="nom" placeholder="Nom">
-      <input id="registerEmail" type="email" placeholder="Email">
-      <input id="registerPassword" type="password" placeholder="Mot de passe">
-
-      <button onclick="inscription()" class="btn btn-green">Créer mon compte</button>
+      <h2>Première connexion</h2>
+      <p class="notice"><a href="mailto:day59132@gmail.com?subject=Demande%20d%27acc%C3%A8s%20aux%20Remplacements%20de%20Maubeuge">Demander un accès par mail à Damien RECOURT</a></p>
+      <details><summary>J’ai reçu mon code provisoire</summary>
+      <form id="activationForm">
+        <input id="prenom" required maxlength="80" placeholder="Prénom" autocomplete="given-name">
+        <input id="nom" required maxlength="80" placeholder="Nom" autocomplete="family-name">
+        <input id="registerEmail" required type="email" placeholder="Adresse mail invitée" autocomplete="email">
+        <input id="registerCode" required maxlength="32" placeholder="Code individuel reçu" autocomplete="one-time-code">
+        <input id="registerPassword" required minlength="12" type="password" placeholder="Mot de passe personnel (12 caractères minimum)" autocomplete="new-password">
+        <button class="btn btn-green">Activer mon compte</button>
+      </form></details>
     </div>
 
     <div id="confirmationBox" style="display:none;background:#e8f5e9;border-left:5px solid #2e7d32;padding:12px;border-radius:8px;margin-top:15px;">
@@ -442,6 +441,17 @@
     </div>
   </div>
 
+  <details id="adminBox" class="box" hidden>
+    <summary>Administration</summary>
+    <form id="inviteForm"><label for="inviteEmail">Inviter un agent par mail</label>
+      <input id="inviteEmail" type="email" required placeholder="Adresse mail de l’agent">
+      <button class="btn btn-blue">Créer un code valable 24 heures</button>
+    </form>
+    <p id="inviteResult"></p>
+    <label><input id="alertsEnabled" type="checkbox" style="width:auto"> Alertes par mail à chaque nouvelle annonce</label>
+    <h3>Comptes</h3><div id="adminUsers"></div>
+    <h3>Historique administratif</h3><ol id="adminLog"></ol>
+  </details>
   <div id="formBox" class="box" style="display:none;">
     <div class="formTitle"><span class="plusIcon">+</span> Publier une demande</div>
 
@@ -495,53 +505,6 @@ function changerVue(vue) {
   chargerDemandes();
 }
 
-async function inscription() {
-  const prenom = document.getElementById("prenom").value.trim();
-  const nom = document.getElementById("nom").value.trim();
-  const email = document.getElementById("registerEmail").value.trim();
-  const password = document.getElementById("registerPassword").value;
-
-  if (!prenom || !nom || !email || !password) {
-    alert("Merci de remplir tous les champs.");
-    return;
-  }
-
-  const { data, error } = await client.auth.signUp({
-    email: email,
-    password: password
-  });
-
-  if (error) {
-    alert("Erreur inscription : " + error.message);
-    return;
-  }
-
-  const userId = data.user?.id;
-
-  const { error: profilError } = await client.from("profils").insert({
-    id: userId,
-    email: email,
-    nom: nom,
-    prenom: prenom,
-    avatar_url: null
-  });
-
-  if (profilError) {
-    alert("Compte créé, mais erreur profil : " + profilError.message);
-    return;
-  }
-
-  document.getElementById("prenom").value = "";
-  document.getElementById("nom").value = "";
-  document.getElementById("registerEmail").value = "";
-  document.getElementById("registerPassword").value = "";
-
-  document.getElementById("inscriptionBox").style.display = "none";
-  document.getElementById("confirmationBox").style.display = "block";
-
-  alert("Compte créé avec succès. Vous pouvez maintenant vous connecter.");
-}
-
 async function connexion() {
   const email = document.getElementById("loginEmail").value.trim();
   const password = document.getElementById("loginPassword").value;
@@ -557,6 +520,7 @@ async function connexion() {
   }
 
   utilisateurConnecte = data.user;
+  if (!await autoriserSession()) return;
   await chargerProfil();
   afficherConnecte();
   chargerDemandes();
@@ -590,6 +554,7 @@ async function verifierSession() {
 
   if (data.session) {
     utilisateurConnecte = data.session.user;
+    if (!await autoriserSession()) return;
     await chargerProfil();
     afficherConnecte();
     chargerDemandes();
@@ -619,28 +584,6 @@ function echapperHtml(texte) {
     .replace(/'/g, "&#039;");
 }
 
-async function envoyerEmailNotification({ to, subject, html }) {
-  if (!to) {
-    console.log("Aucun destinataire mail indiqué.");
-    return;
-  }
-
-  const { data, error } = await client.functions.invoke("send-notification-email", {
-    body: {
-      to,
-      subject,
-      html
-    }
-  });
-
-  if (error) {
-    console.log("Erreur envoi mail :", error.message);
-    return;
-  }
-
-  console.log("Mail envoyé :", data);
-}
-
 function initiales(nom) {
   return (nom || "?")
     .trim()
@@ -652,7 +595,7 @@ function initiales(nom) {
 }
 
 function urlAvatarAvecCache(url) {
-  return url || "";
+  return typeof url === "string" && url.startsWith(SUPABASE_URL + "/storage/v1/object/public/avatars/") ? echapperHtml(url) : "";
 }
 
 function htmlMiniAvatar(url, nom) {
@@ -660,7 +603,7 @@ function htmlMiniAvatar(url, nom) {
     return `<span class="miniAvatar"><img src="${urlAvatarAvecCache(url)}" alt=""></span>`;
   }
 
-  return `<span class="miniAvatar">${initiales(nom)}</span>`;
+  return `<span class="miniAvatar">${echapperHtml(initiales(nom))}</span>`;
 }
 
 function afficherAvatarConnecte() {
@@ -734,6 +677,7 @@ function afficherConnecte() {
 }
 
 function afficherDeconnecte() {
+  viderAdministration();
   document.getElementById("loginBox").style.display = "block";
   document.getElementById("userBox").style.display = "none";
   document.getElementById("formBox").style.display = "none";
@@ -792,14 +736,9 @@ async function ajouterDemande() {
   chargerDemandes();
 }
 
-async function prendreDemande(id, agentId) {
+async function prendreDemande(id) {
   if (!utilisateurConnecte) {
     alert("Tu dois être connecté.");
-    return;
-  }
-
-  if (agentId === utilisateurConnecte.id) {
-    alert("Tu ne peux pas prendre ta propre demande.");
     return;
   }
 
@@ -833,45 +772,12 @@ async function prendreDemande(id, agentId) {
     return;
   }
 
-  const demande = data[0];
-
-  await envoyerEmailNotification({
-    to: demande.agent_email,
-    subject: "Votre demande de remplacement a trouvé preneur",
-    html: `
-      <div style="font-family:Arial,sans-serif;line-height:1.5;color:#111;">
-        <h2>Votre demande a trouvé preneur</h2>
-        <p>Bonjour ${echapperHtml(demande.agent_nom)},</p>
-        <p>Votre demande de remplacement a été prise par <strong>${echapperHtml(nomComplet())}</strong>.</p>
-        <p>
-          <strong>Date :</strong> ${echapperHtml(formatDateFr(demande.date_service))}<br>
-          <strong>Service :</strong> ${echapperHtml(demande.type_service)}<br>
-          <strong>Mode :</strong> ${echapperHtml(demande.mode_remplacement)}
-        </p>
-        ${demande.message ? `<p><strong>Message de la demande :</strong><br>${echapperHtml(demande.message).replace(/\n/g, "<br>")}</p>` : ""}
-        <p>Vous pouvez consulter l'application pour voir le détail.</p>
-      </div>
-    `
-  });
-
-  alert("Tu as pris ce remplacement. Un mail a été envoyé à l’agent.");
+  alert("Tu as pris ce remplacement.");
   chargerDemandes();
 }
 
 async function annulerPrise(id) {
   if (!utilisateurConnecte) return;
-
-  const { data: demandeAvantAnnulation, error: lectureError } = await client
-    .from("demandes")
-    .select("*")
-    .eq("id", id)
-    .eq("pris_par_id", utilisateurConnecte.id)
-    .single();
-
-  if (lectureError) {
-    alert("Erreur : " + lectureError.message);
-    return;
-  }
 
   const { error } = await client
     .from("demandes")
@@ -889,25 +795,7 @@ async function annulerPrise(id) {
     return;
   }
 
-  await envoyerEmailNotification({
-    to: demandeAvantAnnulation.agent_email,
-    subject: "La prise en charge de votre remplacement a été annulée",
-    html: `
-      <div style="font-family:Arial,sans-serif;line-height:1.5;color:#111;">
-        <h2>Prise en charge annulée</h2>
-        <p>Bonjour ${echapperHtml(demandeAvantAnnulation.agent_nom)},</p>
-        <p><strong>${echapperHtml(nomComplet())}</strong> a annulé la prise en charge de votre demande.</p>
-        <p>
-          <strong>Date :</strong> ${echapperHtml(formatDateFr(demandeAvantAnnulation.date_service))}<br>
-          <strong>Service :</strong> ${echapperHtml(demandeAvantAnnulation.type_service)}<br>
-          <strong>Mode :</strong> ${echapperHtml(demandeAvantAnnulation.mode_remplacement)}
-        </p>
-        <p>Votre demande repasse disponible dans l'application.</p>
-      </div>
-    `
-  });
-
-  alert("Prise annulée. Un mail a été envoyé à l’agent.");
+  alert("Prise annulée.");
   chargerDemandes();
 }
 
@@ -917,12 +805,8 @@ async function supprimerDemande(id) {
   const confirmation = confirm("Supprimer cette demande ?");
   if (!confirmation) return;
 
-  const { error } = await client
-    .from("demandes")
-    .delete()
-    .eq("id", id)
-    .eq("agent_id", utilisateurConnecte.id);
-
+  const { data, error } = await client.from("demandes").delete().eq("id", id).select("id");
+  if (!error && !data?.length) { alert("Publication introuvable ou accès refusé."); return; }
   if (error) {
     alert("Erreur : " + error.message);
     return;
@@ -990,7 +874,7 @@ async function chargerDemandes() {
     const typeAnnonce = d.type_annonce || "besoin";
     const estDisponibilite = typeAnnonce === "disponibilite";
     const estPris = d.statut === "Pris";
-    const estMaDemande = d.agent_id === utilisateurConnecte.id || d.agent_nom === nomComplet();
+    const estMaDemande = d.agent_id === utilisateurConnecte.id;
     const estMaPrise = d.pris_par_id === utilisateurConnecte.id;
 
     const cardClass = estPris ? "pris" : "dispo";
@@ -1004,7 +888,7 @@ async function chargerDemandes() {
       if (estMaPrise) {
         bouton = `<button onclick="annulerPrise(${d.id})" class="btn btn-orange">Annuler ma prise</button>`;
       } else {
-        bouton = `<button disabled class="btn btn-red">Déjà pris par ${d.pris_par || "un agent"}</button>`;
+        bouton = `<button disabled class="btn btn-red">Déjà pris par ${echapperHtml(d.pris_par || "un agent")}</button>`;
       }
     } else {
       if (estMaDemande) {
@@ -1013,9 +897,9 @@ async function chargerDemandes() {
         const actionEnCours = actionsEnCours.has(d.id);
         if (estDisponibilite) {
           const emailAgent = d.agent_email || "";
-          bouton = `<button onclick="window.location.href='mailto:${emailAgent}?subject=Disponibilité remplacement ${d.date_service || ""}'" class="btn btn-blue">Contacter</button>`;
+          bouton = `<a href="mailto:${echapperHtml(encodeURIComponent(emailAgent))}?subject=Disponibilité%20remplacement%20${d.date_service}" class="btn btn-blue">Contacter</a>`;
         } else {
-          bouton = `<button onclick="prendreDemande(${d.id}, '${d.agent_id || ""}')" class="btn btn-green" ${actionEnCours ? "disabled" : ""}>${actionEnCours ? "Traitement..." : "Je prends"}</button>`;
+          bouton = `<button onclick="prendreDemande(${d.id})" class="btn btn-green" ${actionEnCours ? "disabled" : ""}>${actionEnCours ? "Traitement..." : "Je prends"}</button>`;
         }
       }
     }
@@ -1031,18 +915,19 @@ async function chargerDemandes() {
 
         <div class="infoLine">
           ${htmlMiniAvatar(avatars[d.agent_id] || avatarsParNom[d.agent_nom], d.agent_nom)}
-          <strong>${estDisponibilite ? "Agent :" : "Demandé par :"}</strong> ${d.agent_nom}
+          <strong>${estDisponibilite ? "Agent :" : "Demandé par :"}</strong> ${echapperHtml(d.agent_nom)}
         </div>
-        <div class="infoLine">🕒 <strong>Service :</strong> ${d.type_service}</div>
-        <div class="infoLine">🏢 <strong>Mode :</strong> ${d.mode_remplacement}</div>
-        <div class="infoLine messageLine">💬 <span><strong>Message :</strong><br>${d.message || "Aucun message"}</span></div>
+        <div class="infoLine">🕒 <strong>Service :</strong> ${echapperHtml(d.type_service)}</div>
+        <div class="infoLine">🏢 <strong>Mode :</strong> ${echapperHtml(d.mode_remplacement)}</div>
+        <div class="infoLine messageLine">💬 <span><strong>Message :</strong><br>${echapperHtml(d.message || "Aucun message")}</span></div>
         ${d.pris_par ? `
           <div class="infoLine">
             ${htmlMiniAvatar(avatars[d.pris_par_id] || avatarsParNom[d.pris_par], d.pris_par)}
-            <strong>Pris par :</strong> ${d.pris_par}
+            <strong>Pris par :</strong> ${echapperHtml(d.pris_par)}
           </div>
         ` : ""}
         ${bouton}
+        ${estAdmin && (!estMaDemande || estPris) ? `<button class="btn btn-red" onclick="supprimerDemande(${d.id})">Supprimer la publication</button>` : ""}
       </div>
     `;
   });
@@ -1063,7 +948,7 @@ client
   )
   .subscribe();
 
-verifierSession();
+
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
@@ -1074,5 +959,7 @@ if ("serviceWorker" in navigator) {
 }
 </script>
 
+<script src="administration.js"></script>
 </body>
 </html>
+
