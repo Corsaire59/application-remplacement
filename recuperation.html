@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Mot de passe oublié · Remplacements Maubeuge</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:24px 16px;background:#071e36;color:#12243a;font:17px/1.5 system-ui,sans-serif}
+main{max-width:480px;margin:6vh auto;background:white;border-radius:20px;padding:26px}header{font-weight:700;color:#16406b}h1{font-size:1.55rem;line-height:1.2}
+label{display:block;font-weight:600;margin:16px 0 4px}input,button{width:100%;font:inherit;padding:12px;border-radius:10px}input{border:1px solid #8794a2}button{border:0;background:#ffd000;font-weight:700;cursor:pointer;margin-top:18px}button:disabled{opacity:.6}a{color:#124775}#message{font-weight:600}
+</style></head>
+<body><main><header>Remplacements · CP Maubeuge</header><h1 id="titre">Mot de passe oublié ?</h1>
+<form id="demande"><label for="email">Adresse mail de ton compte</label><input id="email" type="email" autocomplete="email" required maxlength="254"><button>Recevoir le lien par mail</button></form>
+<form id="choix" hidden><label for="secret">Nouveau mot de passe</label><small>12 caractères minimum.</small><input type="password" id="secret" autocomplete="new-password" minlength="12" required><label for="confirmation">Confirme ton mot de passe</label><input type="password" id="confirmation" autocomplete="new-password" required><button>Enregistrer mon mot de passe</button></form>
+<p id="message" role="status" aria-live="polite"></p><a href="./">Retour à la connexion</a>
+</main><script>
+const base='https://dmtsbrlxkovmzjeqsfrl.supabase.co';
+const publicKey='sb_publishable_d-b3ZPiauCROoIUO1zE5_Q_R0s_ULkG';
+const gatewayKey='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRtdHNicmx4a292bXpqZXFzZnJsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgwODQxOTIsImV4cCI6MjA5MzY2MDE5Mn0.JmTHNRsSuW0PcPq6k8Kb7fOAXwUv8HF0Q-8LMBGgr2Q';
+const el=id=>document.getElementById(id);
+let lien=new URLSearchParams(location.hash.slice(1)).get('recuperation');
+let session=null;
+if(lien){
+  history.replaceState(null,'',location.pathname);
+  el('titre').textContent='Choisis ton nouveau mot de passe';
+  el('demande').hidden=true;el('choix').hidden=false;
+}
+function retourDemande(){
+  lien=null;session=null;el('choix').reset();el('choix').hidden=true;
+  el('titre').textContent='Mot de passe oublié ?';el('demande').hidden=false;
+}
+async function envoyer(path,body,token,method='POST'){
+  return fetch(base+path,{method,headers:{apikey:publicKey,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+}
+function traiter(id,action){
+  const form=el(id);
+  form.onsubmit=async e=>{
+    e.preventDefault();const button=form.querySelector('button');if(button.disabled)return;
+    button.disabled=true;el('message').textContent='';
+    try{await action();}catch{el('message').textContent='Service indisponible. Réessaie dans un instant.';}
+    button.disabled=false;
+  };
+}
+traiter('demande',async()=>{
+  const r=await envoyer('/functions/v1/cpm-recuperation',{email:el('email').value.trim()},gatewayKey);
+  if(!r.ok)throw Error();
+  el('message').textContent='Si cette adresse correspond à un compte actif, tu recevras un lien personnel. Pense à vérifier les courriers indésirables. Patiente cinq minutes avant de demander un autre lien.';
+});
+traiter('choix',async()=>{
+  const password=el('secret').value;
+  if(password!==el('confirmation').value){el('message').textContent='Les deux mots de passe doivent être identiques.';return;}
+  if(new TextEncoder().encode(password).length>72){el('message').textContent='Ce mot de passe est trop long. Choisis-en un plus court.';return;}
+  if(!session){
+    const r=await envoyer('/auth/v1/verify',{token_hash:lien,type:'recovery'},gatewayKey);
+    if(!r.ok){if(r.status===429 || r.status>=500)throw Error();retourDemande();el('message').textContent='Ce lien a expiré ou a déjà servi. Demande un nouveau lien.';return;}
+    session=(await r.json()).access_token;lien=null;
+    if(!session)throw Error();
+  }
+  const r=await envoyer('/auth/v1/user',{password},session,'PUT');
+  if(!r.ok){
+    if(r.status===401 || r.status===403){retourDemande();el('message').textContent='Session expirée. Demande un nouveau lien.';}
+    else el('message').textContent='Changement refusé. Essaie un mot de passe différent ou demande un nouveau lien.';
+    return;
+  }
+  const fin=session;session=null;el('choix').reset();el('choix').hidden=true;
+  el('titre').textContent='Mot de passe modifié';el('message').textContent='Tu peux te connecter avec ton nouveau mot de passe.';
+  await fetch(base+'/auth/v1/logout',{method:'POST',headers:{apikey:publicKey,Authorization:'Bearer '+fin}}).catch(()=>{});
+});
+</script></body></html>
